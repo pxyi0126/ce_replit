@@ -112,6 +112,7 @@ def run_year(year):
     prev = str(year - 2)[2:]  # last election, for cps
     raw = "/users/yipho/utexas/381_final/data/raw/"
     inter = "/users/yipho/utexas/381_final/data/intermediate/"
+    merged = "/users/yipho/utexas/381_final/data/merged/"
 
     clean_fec(raw + f"weball{yy}.txt", inter + f"{yy}fec.csv")
     clean_fund(raw + "1976-2024-house.tab", inter + f"{yy}fund.csv", year)
@@ -127,5 +128,5 @@ def run_year(year):
     merged_df = cps_col(inter + f"{prev}fund.csv", merged_df)   # adds cps from last election
     # merged_df = po_col(merged_df, inter + f"{yy}po.csv")      # once PO is hand-coded
 
-    merged_df.to_csv(inter + f"{yy}merged.csv", index=False)
+    merged_df.to_csv(merged + f"{yy}merged.csv", index=False)
     return merged_df
