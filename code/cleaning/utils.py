@@ -106,6 +106,44 @@ def p_col(data, party_col='party'):
 # neither fec nor medsl has this, so it has to come from a hand-coded csv with state, district, PO
 #def po_col(data, po_file):
 
+# one row per race (jacobson's unit): each challenger + their incumbent's spending and votes
+# prev_fec = last cycle's fec csv, for the incumbent's spending last election (the instrument in ie)
+def build_races(merged_df, prev_fec):
+    inc = merged_df[merged_df['CAND_ICI'] == 'I']
+    inc = inc[['state', 'district', 'CAND_ID', 'candidate', 'TTL_DISB', 'candidatevotes', 'SPEC_ELECTION']]
+    inc = inc.rename(columns={'CAND_ID': 'CAND_ID_inc', 'candidate': 'candidate_inc', 'TTL_DISB': 'TTL_DISB_inc',
+                              'candidatevotes': 'inc_votes', 'SPEC_ELECTION': 'SPEC_ELECTION_inc'})
+
+    # everyone else in a district with an incumbent is the challenger
+    chal = merged_df[merged_df['CAND_ICI'] != 'I']
+    races = pd.merge(chal, inc, on=['state', 'district'])
+    # if there's more than one D/R challenger (MD-8 2000: a 77-vote democrat, LA's open primary), keep the top vote-getter
+    races = races.sort_values('candidatevotes', ascending=False)
+    extra = races[races.duplicated(['state', 'district'])]
+    print(f"dropped {len(extra)} extra challengers (kept the top vote-getter in their district):")
+    print(extra[['state', 'district', 'candidate', 'party', 'candidatevotes']].to_string(index=False))
+    races = races.drop_duplicates(['state', 'district'])
+
+    # spending in $1,000s like jacobson. no fec match = didn't file, spent ~0
+    races['chal_spend'] = races['TTL_DISB'].fillna(0) / 1000
+    races['inc_spend'] = races['TTL_DISB_inc'] / 1000
+    races['chal_vote'] = 100 * races['candidatevotes'] / (races['candidatevotes'] + races['inc_votes'])
+
+    # flag districts where either candidate ran in a special this cycle (footnote) -- filter in R
+    races['spec_district'] = (races['SPEC_ELECTION'].notna() | races['SPEC_ELECTION_inc'].notna()).astype(int)
+    print(f"{races['spec_district'].sum()} races flagged as special-election districts")
+
+    # incumbent's spending in the last election, matched on fec id
+    prev = pd.read_csv(prev_fec)[['CAND_ID', 'TTL_DISB']]
+    prev = prev.rename(columns={'CAND_ID': 'CAND_ID_inc', 'TTL_DISB': 'inc_prev'})
+    races = pd.merge(races, prev, on='CAND_ID_inc', how='left')
+    races['inc_prev'] = races['inc_prev'] / 1000
+    print(f"inc_prev missing for {races['inc_prev'].isna().sum()} races (mostly freshmen)")
+
+    races = races[['state', 'district', 'candidate', 'CAND_ID', 'party', 'candidate_inc', 'CAND_ID_inc',
+                   'chal_vote', 'chal_spend', 'inc_spend', 'inc_prev', 'P', 'cps', 'spec_district']]
+    return races
+
 
 def run_year(year):
     yy = str(year)[2:]  # 1998 -> "98", 2000 -> "00"
@@ -113,6 +151,8 @@ def run_year(year):
     raw = "/users/yipho/utexas/381_final/data/raw/"
     inter = "/users/yipho/utexas/381_final/data/intermediate/"
     merged = "/users/yipho/utexas/381_final/data/merged/"
+    final = "/users/yipho/utexas/381_final/data/final/"
+    os.makedirs(final, exist_ok=True)
 
     clean_fec(raw + f"weball{yy}.txt", inter + f"{yy}fec.csv")
     clean_fund(raw + "1976-2024-house.tab", inter + f"{yy}fund.csv", year)
@@ -129,4 +169,7 @@ def run_year(year):
     # merged_df = po_col(merged_df, inter + f"{yy}po.csv")      # once PO is hand-coded
 
     merged_df.to_csv(merged + f"{yy}merged.csv", index=False)
-    return merged_df
+
+    races = build_races(merged_df, inter + f"{prev}fec.csv")
+    races.to_csv(final + f"{yy}races.csv", index=False)
+    return races
