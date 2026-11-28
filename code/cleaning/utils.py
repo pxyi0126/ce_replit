@@ -2,6 +2,7 @@ import pandas as pd
 import numpy as np
 import re
 import os
+from difflib import SequenceMatcher
 
 def clean_fec(filename, filepath):
     cols = [
@@ -25,6 +26,7 @@ def clean_fund(filename, filepath, year):
 #need a function to standardize the names
 def stand_fec(csv_file):
     df = pd.read_csv(csv_file)
+    df = df[df['CAND_ID'].str.startswith('H')]
     for i in range(len(df)):
         name = str(df.loc[i, 'CAND_NAME']).strip().split(", ")
         if len(name) >= 2:
@@ -43,7 +45,38 @@ def stand_fund(csv_file):
         df.loc[i, 'candidate'] = name
     df = df.to_csv(csv_file, index=False)
 
-# def merger(fec, fund, filepath):
-#     continue
-# probably will have to center merge, because there are a lot of libertarians and other parties in the MEDSL data
+# just an fyi, the fec data has around 2600 rows while the fund data from Congress MEDSL has around 1300 rows
+def merger_ff(fec, fund):
+    df1 = pd.read_csv(fec)
+    df2 = pd.read_csv(fund)
 
+    df1['state'] = df1['CAND_OFFICE_ST']
+    df1['district'] = df1['CAND_OFFICE_DISTRICT']
+    df2 = df2.drop(columns=['state']).rename(columns={'state_po': 'state'})
+
+    # DEM / DEMOCRAT / DEMOCRATIC-FARMER-LABOR -> D, REP / REPUBLICAN -> R, everything else -> O
+    df1['party'] = df1['CAND_PTY_AFFILIATION'].astype(str).str[:3].map({'DEM': 'D', 'DFL': 'D', 'REP': 'R'}).fillna('O')
+    df2['party'] = df2['party'].astype(str).str[:3].map({'DEM': 'D', 'REP': 'R'}).fillna('O')
+
+    # last name: drop nicknames ("JACK"), punctuation (O'BRIEN), hyphens (JACKSON-LEE), suffixes (JR)
+    for df, col in [(df1, 'CAND_NAME'), (df2, 'candidate')]:
+        name = df[col].astype(str).str.upper().str.replace(r'"[^"]*"|\([^)]*\)', ' ', regex=True)
+        name = name.str.replace(r"['.\\]", '', regex=True).str.replace('-', ' ')
+        name = name.str.replace(r'\b(JR|SR|II|III|IV|MR|MRS|MS|DR)\b', ' ', regex=True)
+        df['last'] = name.str.split().str[-1]
+
+    # if two fec people share a last name (AL-4 1998: Tom and Don Bevill) keep the bigger spender
+    df1 = df1.sort_values('TTL_DISB', ascending=False).drop_duplicates(['state', 'district', 'party', 'last'])
+    merged_df = pd.merge(df2, df1, on=['state', 'district', 'party', 'last'], how='left')
+    return merged_df
+
+#add this after we merge the data...
+# def cps_col(old_data, new_data):
+    # challenger party strength approx % vote won by challengers party in the last election for the seat
+
+# i am actulaly going to do this in R...
+# check if dem = 1 and rep = 0, if not hot code to P
+# PO challenger prior office or not... damn this is going to be some work
+# def ols_ie(data, x_col, y_col):
+
+# def ols_cv():
