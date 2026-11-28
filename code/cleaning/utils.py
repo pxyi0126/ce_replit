@@ -70,27 +70,62 @@ def merger_ff(fec, fund):
     merged_df = pd.merge(df2, df1, on=['state', 'district', 'party', 'last'], how='left')
     return merged_df
 
-# runs the whole cleaning + merge for one election year, e.g. run_year(1998)
+#add this after we merge the data...
+# challenger party strength = "percentage share of the two-party vote won by challenger's party's
+# candidate in the previous election" (jacobson 1990, table A1 note, p. 359)
+# old_data = last election's medsl csv (e.g. 98fund.csv), new_data = this year's df with state, district, party
+# works on any party column, so pass party_col='party_chal' on a race-level df
+def cps_col(old_data, new_data, party_col='party'):
+    old = pd.read_csv(old_data)
+    old = old.drop(columns=['state']).rename(columns={'state_po': 'state'})
+    old['party'] = old['party'].astype(str).str[:3].map({'DEM': 'D', 'DFL': 'D', 'REP': 'R'})
+    # drop write-ins unless they're D or R (keeps Dougherty, PA-3 1998 -- see footnote)
+    old = old[~((old['writein'] == True) & (old['party'].isna()))]
+    # NY/CT fusion: a candidate's votes on every line count for their major party (see footnote)
+    old['candidatevotes'] = old.groupby(['state', 'district', 'candidate'])['candidatevotes'].transform('sum')
+    votes = old[old['party'].notna()].groupby(['state', 'district', 'party'])['candidatevotes'].sum().unstack(fill_value=0)
+    votes['D_share'] = 100 * votes['D'] / (votes['D'] + votes['R'])
+    votes = votes[['D_share']].reset_index()
+
+    new_data = pd.merge(new_data, votes, on=['state', 'district'], how='left')
+    new_data['cps'] = np.where(new_data[party_col] == 'D', new_data['D_share'], 100 - new_data['D_share'])
+    new_data = new_data.drop(columns='D_share')
+    print(f"cps missing for {new_data['cps'].isna().sum()} rows (no D or R vote for the seat last election)")
+    print(f"cps = 0 for {(new_data['cps'] == 0).sum()} rows (challenger's party didn't run last time)")
+    return new_data
+
+# party: "1 if challenger is a Democrat, 0 otherwise" (table A1 note, p. 359)
+def p_col(data, party_col='party'):
+    other = data[~data[party_col].isin(['D', 'R'])]
+    print(f"dropped {len(other)} rows that aren't D or R")
+    data = data[data[party_col].isin(['D', 'R'])].copy()
+    data['P'] = (data[party_col] == 'D').astype(int)
+    return data
+
+# prior office: "elective office = 1 if challenger has held elective office, 0 otherwise" (table A1 note, p. 359)
+# neither fec nor medsl has this, so it has to come from a hand-coded csv with state, district, PO
+#def po_col(data, po_file):
+
+
 def run_year(year):
     yy = str(year)[2:]  # 1998 -> "98", 2000 -> "00"
+    prev = str(year - 2)[2:]  # last election, for cps
     raw = "/users/yipho/utexas/381_final/data/raw/"
     inter = "/users/yipho/utexas/381_final/data/intermediate/"
 
     clean_fec(raw + f"weball{yy}.txt", inter + f"{yy}fec.csv")
     clean_fund(raw + "1976-2024-house.tab", inter + f"{yy}fund.csv", year)
+    clean_fund(raw + "1976-2024-house.tab", inter + f"{prev}fund.csv", year - 2)  # last election, for cps
     stand_fec(inter + f"{yy}fec.csv")
     stand_fund(inter + f"{yy}fund.csv")
+
+    # 2. merge
     merged_df = merger_ff(inter + f"{yy}fec.csv", inter + f"{yy}fund.csv")
+
+    # 3. after merge
+    merged_df = p_col(merged_df)                                # drops non D/R, adds P
+    merged_df = cps_col(inter + f"{prev}fund.csv", merged_df)   # adds cps from last election
+    # merged_df = po_col(merged_df, inter + f"{yy}po.csv")      # once PO is hand-coded
+
     merged_df.to_csv(inter + f"{yy}merged.csv", index=False)
     return merged_df
-
-#add this after we merge the data...
-# def cps_col(old_data, new_data):
-    # challenger party strength approx % vote won by challengers party in the last election for the seat
-
-# i am actulaly going to do this in R...
-# check if dem = 1 and rep = 0, if not hot code to P
-# PO challenger prior office or not... damn this is going to be some work
-# def ols_ie(data, x_col, y_col):
-
-# def ols_cv():
