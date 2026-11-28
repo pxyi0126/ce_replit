@@ -172,4 +172,5 @@ def run_year(year):
 
     races = build_races(merged_df, inter + f"{prev}fec.csv")
     races.to_csv(final + f"{yy}races.csv", index=False)
+
     return races
