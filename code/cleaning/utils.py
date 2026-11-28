@@ -70,6 +70,20 @@ def merger_ff(fec, fund):
     merged_df = pd.merge(df2, df1, on=['state', 'district', 'party', 'last'], how='left')
     return merged_df
 
+# runs the whole cleaning + merge for one election year, e.g. run_year(1998)
+def run_year(year):
+    yy = str(year)[2:]  # 1998 -> "98", 2000 -> "00"
+    raw = "/users/yipho/utexas/381_final/data/raw/"
+    inter = "/users/yipho/utexas/381_final/data/intermediate/"
+
+    clean_fec(raw + f"weball{yy}.txt", inter + f"{yy}fec.csv")
+    clean_fund(raw + "1976-2024-house.tab", inter + f"{yy}fund.csv", year)
+    stand_fec(inter + f"{yy}fec.csv")
+    stand_fund(inter + f"{yy}fund.csv")
+    merged_df = merger_ff(inter + f"{yy}fec.csv", inter + f"{yy}fund.csv")
+    merged_df.to_csv(inter + f"{yy}merged.csv", index=False)
+    return merged_df
+
 #add this after we merge the data...
 # def cps_col(old_data, new_data):
     # challenger party strength approx % vote won by challengers party in the last election for the seat
