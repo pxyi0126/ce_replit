@@ -1,5 +1,5 @@
 library("dplyr")
-library("readr")     # read_csv
+library("readr")     # reaid_csv
 library("tidyr")     # pivot_longer
 library("ggplot2")
 library("sandwich")  # robust standard errors
@@ -82,6 +82,6 @@ robust(ie00)
 robust(ie04)
 
 
-# need 2sls 
-# Green and Krasno 
-# Jacobson 
+# need 2sls
+# Green and Krasno
+# Jacobson
