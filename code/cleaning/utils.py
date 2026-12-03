@@ -103,8 +103,61 @@ def p_col(data, party_col='party'):
     return data
 
 # prior office: "elective office = 1 if challenger has held elective office, 0 otherwise" (table A1 note, p. 359)
-# neither fec nor medsl has this, so it has to come from a hand-coded csv with state, district, PO
-#def po_col(data, po_file):
+# neither fec nor medsl has this, so it has to come from a hand-coded csv with state, district, PO.
+# PO only describes the challenger and races are one row per race, so incumbents don't get coded.
+# the sheet is built from the races df (one D/R challenger per race), not the raw fec file (~2,600 filers,
+# mostly primary losers who never made the general).
+
+# writes the sheet to hand-code. never overwrites: if the sheet exists, only races missing from it get appended,
+# so rerunning the pipeline can't erase coding you've already done
+def make_po_sheet(races, po_file):
+    keys = ['state', 'district']
+    sheet = races[keys + ['candidate', 'party', 'CAND_ID', 'chal_vote', 'chal_spend']].copy()
+    sheet['PO'] = pd.NA  # blank, not 0, so an uncoded challenger can't slip into the model as "no prior office"
+    sheet['po_source'] = ''
+    sheet['office_held'] = ''
+
+    if os.path.exists(po_file):
+        old = pd.read_csv(po_file)
+        new = sheet.merge(old[keys], on=keys, how='left', indicator=True)
+        new = new[new['_merge'] == 'left_only'].drop(columns='_merge')
+        gone = old.merge(sheet[keys], on=keys, how='left', indicator=True)
+        gone = gone[gone['_merge'] == 'left_only']
+        if len(gone):
+            print(f"{len(gone)} rows in {po_file} aren't races anymore (left in the sheet, ignored in the merge):")
+            print(gone[keys + ['candidate']].to_string(index=False))
+        if len(new) == 0:
+            return
+        sheet = pd.concat([old, new], ignore_index=True)
+        print(f"added {len(new)} new races to {po_file}")
+
+    # biggest spenders first: that's where the officeholders are
+    sheet = sheet.sort_values('chal_spend', ascending=False)
+    sheet.to_csv(po_file, index=False)
+    print(f"{po_file}: {sheet['PO'].isna().sum()} of {len(sheet)} challengers still to code")
+
+
+# merges the hand-coded PO onto the races. runs fine while coding is unfinished (uncoded races get PO = NaN,
+# which R drops), but tells you what's left
+def po_col(races, po_file):
+    keys = ['state', 'district']
+    po = pd.read_csv(po_file)
+    bad = po['PO'].notna() & ~po['PO'].isin([0, 1])
+    if bad.any():
+        raise ValueError(f"PO must be 0 or 1. fix these rows in {po_file}:\n{po.loc[bad, keys + ['candidate', 'PO']]}")
+
+    races = pd.merge(races, po[keys + ['candidate', 'PO']].rename(columns={'candidate': 'candidate_po'}),
+                     on=keys, how='left', validate='one_to_one')
+    # same district, different person = the race changed after you coded it (e.g. a cleaning fix changed
+    # the top vote-getter). recode those rows
+    changed = races['candidate_po'].notna() & (races['candidate_po'] != races['candidate'])
+    if changed.any():
+        print(f"challenger changed since coding in {changed.sum()} races, PO set to NaN, recode these:")
+        print(races.loc[changed, keys + ['candidate', 'candidate_po']].to_string(index=False))
+        races.loc[changed, 'PO'] = np.nan
+    races = races.drop(columns='candidate_po')
+    print(f"PO coded for {races['PO'].notna().sum()} of {len(races)} races, PO = 1 for {int(races['PO'].sum())}")
+    return races
 
 # one row per race (jacobson's unit): each challenger + their incumbent's spending and votes
 # prev_fec = last cycle's fec csv, for the incumbent's spending last election (the instrument in ie)
@@ -166,11 +219,17 @@ def run_year(year):
     # 3. after merge
     merged_df = p_col(merged_df)                                # drops non D/R, adds P
     merged_df = cps_col(inter + f"{prev}fund.csv", merged_df)   # adds cps from last election
-    # merged_df = po_col(merged_df, inter + f"{yy}po.csv")      # once PO is hand-coded
 
     merged_df.to_csv(merged + f"{yy}merged.csv", index=False)
 
     races = build_races(merged_df, inter + f"{prev}fec.csv")
+
+    # 4. prior office: make/update the sheet to hand-code, then merge whatever is coded so far
+    po_dir = "/users/yipho/utexas/381_final/data/po_add/"
+    os.makedirs(po_dir, exist_ok=True)
+    make_po_sheet(races, po_dir + f"{yy}po.csv")
+    races = po_col(races, po_dir + f"{yy}po.csv")
+
     races.to_csv(final + f"{yy}races.csv", index=False)
 
     return races
