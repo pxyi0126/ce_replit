@@ -107,11 +107,23 @@ def p_col(data, party_col='party'):
 # merges the hand-coded PO onto the races. runs fine while coding is unfinished (uncoded races get PO = NaN,
 # which R drops), but tells you what's left
 
-def clean_po(po_file, year): ## TODO
+def clean_po(po_file, file_out, year):
     po = pyreadr.read_r(po_file)
+    po = pd.DataFrame(po[None])
+    po = po[po['year'] == year]
+    po.to_csv(file_out, index=False)
 
-def stand_po(po_file): ## TODO
-    po = pd.read_csv(po_file)
+def stand_po(po_file, file_out):
+    po_df = pd.read_csv(po_file)
+    for i in range(len(po_df)):
+        name = str(po_df.loc[i, 'candidate'])
+        if re.search(r"[_,]", name):
+            name_list = re.split(r"[_,]\s*", name)
+            name_str = " ".join(name_list[1:] + name_list[:1]).upper()
+        else:
+            name_str = name.upper()
+        po_df.loc[i, "candidate"] = name_str
+    po_df.to_csv(file_out, index=False)
 
 # def merge_po(races, po_file): TODO
 
@@ -186,8 +198,10 @@ def run_year(year):
     clean_fec(raw + f"weball{yy}.txt", inter + f"{yy}fec.csv")
     clean_fund(raw + "1976-2024-house.tab", inter + f"{yy}fund.csv", year)
     clean_fund(raw + "1976-2024-house.tab", inter + f"{prev}fund.csv", year - 2)  # last election, for cps
+    clean_po(raw + "1980-2020_master.rds", inter + f"{yy}po.csv", year)
     stand_fec(inter + f"{yy}fec.csv")
     stand_fund(inter + f"{yy}fund.csv")
+    stand_po(inter + f"{yy}po.csv", inter + f"{yy}po.csv")
 
     # 2. merge
     merged_df = merger_ff(inter + f"{yy}fec.csv", inter + f"{yy}fund.csv")
