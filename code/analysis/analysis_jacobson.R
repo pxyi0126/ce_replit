@@ -8,6 +8,8 @@ library("AER")   # ivreg
 
 setwd("/Users/yipho/utexas/381_final/data/final")
 
+po_data <- readRDS("1980-2020_master.rds")
+View(po_data)
 # one row per race, built in python (build_races). spending in $1,000s
 # FOOTNOTE (special elections): districts where a candidate also ran in a special that cycle are
 #   dropped -- fec totals mix special + general spending (e.g. maloof, NM-1 1998)
@@ -18,6 +20,13 @@ races <- bind_rows(read.csv("00races.csv") %>% mutate(year = 2000),
 # filter(state != "LA")
 
 count(races, year)
+
+races %>% group_by(year) %>%
+  summarise(n         = n(),
+            chal_mean = mean(chal_spend), inc_mean = mean(inc_spend),
+            chal_med  = median(chal_spend), inc_med = median(inc_spend),
+            gap = inc_mean - chal_mean, ratio = inc_mean / chal_mean) %>%
+  as.data.frame() %>% round(2)
 # View(races)
 
 # --- inflation: put both years in 1978 dollars, like Jacobson (p. 340) -------
@@ -75,7 +84,7 @@ cv_ie00 <- lm(chal_vote ~ inc_spend,  data = filter(races, year == 2000))
 cv_ie04 <- lm(chal_vote ~ inc_spend,  data = filter(races, year == 2004))
 
 ie_ce00 <- lm(inc_spend ~ chal_spend, data = filter(races, year == 2000))  # jacobson fn. 11
-ie_ce04 <- lm(inc_spend ~ chal_spend, data = filter(races, year == 2004))
+ie_ce04 <- lm(inc_spend ~ chal_spend, data = filter(races, year == 2004))  # for every 1k inc spends this is how high x goes to 
 
 summary(cv_ce00); summary(cv_ce04)
 summary(cv_ie00); summary(cv_ie04)
