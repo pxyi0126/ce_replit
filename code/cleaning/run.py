@@ -43,5 +43,3 @@ mdf04 = run_year(2004)
 
 # %%
 mdf04.loc[mdf04['PO'].isna(), ['state', 'district', 'candidate', 'PO']]
-
-# %%

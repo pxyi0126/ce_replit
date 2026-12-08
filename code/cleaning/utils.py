@@ -125,8 +125,7 @@ def stand_po(po_file, file_out):
 
 # prior office: "elective office = 1 if challenger has held elective office, 0 otherwise" (table A1 note, p. 359)
 # PO comes from porter & treul's qual_chall (NaN for incumbents). po_file = the year's treul csv from clean_po + stand_po.
-# merged on state + district only: in a district with an incumbent, the one non-incumbent primary winner is the
-# challenger. names are only checked afterward. hand_file (optional) = your own codes for whatever treul misses,
+# merged on state + district only: in a district with an incumbent, the one non-incumbent primary winner is the challenger.
 # a csv with state, district, PO; those overwrite treul
 def merge_po(races, po_file, hand_file=None):
     t = pd.read_csv(po_file)
