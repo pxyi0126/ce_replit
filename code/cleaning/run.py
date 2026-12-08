@@ -28,7 +28,9 @@ mdf00 = run_year(2000)
 # Drop write-in and “blank vote/scattering” rows.
 # DFL in Minnesota counts as Democratic.
 # At-large seats are district 0 in both files, so they line up. Convert districts to integers on both sides.
-
+#%%
+# checking po na or empty values
+mdf00.loc[mdf00['PO'].isna(), ['state', 'district', 'candidate', 'PO']]
 #%%
 # for 2002
 clean_fec("/users/yipho/utexas/381_final/data/raw/weball02.txt", "/users/yipho/utexas/381_final/data/intermediate/02fec.csv")
@@ -38,3 +40,8 @@ stand_fund("/users/yipho/utexas/381_final/data/intermediate/02fund.csv")
 #%%
 # for 2004
 mdf04 = run_year(2004)
+
+# %%
+mdf04.loc[mdf04['PO'].isna(), ['state', 'district', 'candidate', 'PO']]
+
+# %%
