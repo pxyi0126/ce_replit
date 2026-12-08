@@ -104,9 +104,7 @@ def p_col(data, party_col='party'):
     return data
 
 
-# merges the hand-coded PO onto the races. runs fine while coding is unfinished (uncoded races get PO = NaN,
-# which R drops), but tells you what's left
-
+# treul's candidate file (1980-2020_master.rds), cut to one year
 def clean_po(po_file, file_out, year):
     po = pyreadr.read_r(po_file)
     po = pd.DataFrame(po[None])
@@ -125,7 +123,58 @@ def stand_po(po_file, file_out):
         po_df.loc[i, "candidate"] = name_str
     po_df.to_csv(file_out, index=False)
 
-# def merge_po(races, po_file): TODO
+# prior office: "elective office = 1 if challenger has held elective office, 0 otherwise" (table A1 note, p. 359)
+# PO comes from porter & treul's qual_chall (NaN for incumbents). po_file = the year's treul csv from clean_po + stand_po.
+# merged on state + district only: in a district with an incumbent, the one non-incumbent primary winner is the
+# challenger. names are only checked afterward. hand_file (optional) = your own codes for whatever treul misses,
+# a csv with state, district, PO; those overwrite treul
+def merge_po(races, po_file, hand_file=None):
+    t = pd.read_csv(po_file)
+    t = t[t['qual_chall'].notna()].copy()
+    # general-election candidates = primary winners. louisiana's open primary only flags the overall winner,
+    # so keep all of louisiana here and take the top vote-getter below (same rule as build_races)
+    t = t[(t['winwin'] == 1) | (t['state_postal'] == 'LA')]
+    t['state'] = t['state_postal']
+    t['district'] = (t['stcd'] % 100).astype(int)    # stcd = state code * 100 + district (AL-2 = 102)
+    t['treul_party'] = t['cand_party'].map({'Democrat': 'D', 'Republican': 'R'})
+
+    la = t[t['state'] == 'LA'].sort_values('candpct', ascending=False).drop_duplicates(['state', 'district'])
+    rest = t[t['state'] != 'LA']
+    # two non-incumbent primary winners = open seat or the incumbent lost the primary, not in races, so drop
+    rest = rest.drop_duplicates(['state', 'district'], keep=False)
+    t = pd.concat([rest, la])[['state', 'district', 'treul_party', 'candidate', 'qual_chall']]
+    t = t.rename(columns={'district': 'district_t', 'candidate': 'treul_name', 'qual_chall': 'PO'})
+
+    races = races.drop(columns=['PO'], errors='ignore').copy()
+    races['district_t'] = races['district'].replace(0, 1)    # at-large: 0 in medsl/fec, 1 in treul
+    races = pd.merge(races, t, on=['state', 'district_t'], how='left', validate='one_to_one')
+    races = races.drop(columns='district_t')
+
+    # name check: last names have to agree (stand_po already put treul names in FIRST ... LAST order)
+    def last(n):
+        n = re.sub(r'"[^"]*"|\([^)]*\)', ' ', str(n).upper())
+        n = re.sub(r"['.]", '', n).replace('-', ' ')
+        n = re.sub(r'\b(JR|SR|II|III|IV)\b', ' ', n)
+        return n.split()[-1] if n.split() else ''
+    matched = races['treul_name'].notna()
+    name_ok = pd.Series([m and (last(a) == last(b) or last(a) in str(b).upper().replace('-', ' ').split())
+                         for m, a, b in zip(matched, races['candidate'], races['treul_name'])], index=races.index)
+    # names disagree = maybe not the same person, so don't trust treul's code
+    races.loc[matched & ~name_ok, 'PO'] = np.nan
+
+    # your hand codes fill (and overwrite) whatever treul couldn't
+    if hand_file and os.path.exists(hand_file):
+        hand = pd.read_csv(hand_file)[['state', 'district', 'PO']].rename(columns={'PO': 'PO_hand'})
+        races = pd.merge(races, hand, on=['state', 'district'], how='left', validate='one_to_one')
+        races['PO'] = races['PO_hand'].combine_first(races['PO'])
+        races = races.drop(columns='PO_hand')
+
+    todo = races[races['PO'].isna()]
+    print(f"PO: {(matched & name_ok).sum()} from treul, {(matched & ~name_ok).sum()} names differ, "
+          f"{(~matched).sum()} no treul match. still blank after hand codes: {len(todo)}")
+    if len(todo):
+        print(todo[['state', 'district', 'party', 'candidate', 'treul_name', 'treul_party']].to_string(index=False))
+    return races.drop(columns=['treul_name', 'treul_party'])
 
 # def po_col(races, po_file):
 #     keys = ['state', 'district']
@@ -213,6 +262,7 @@ def run_year(year):
     merged_df.to_csv(merged + f"{yy}merged.csv", index=False)
 
     races = build_races(merged_df, inter + f"{prev}fec.csv")
+    races = merge_po(races, inter + f"{yy}po.csv", hand_file=inter + f"{yy}po_hand.csv")
     races.to_csv(final + f"{yy}races.csv", index=False)
 
     return races
