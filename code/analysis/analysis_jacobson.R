@@ -8,8 +8,8 @@ library("AER")   # ivreg
 
 setwd("/Users/yipho/utexas/381_final/data/final")
 
-po_data <- readRDS("1980-2020_master.rds")
-View(po_data)
+#po_data <- readRDS("1980-2020_master.rds")
+#View(po_data)
 # one row per race, built in python (build_races). spending in $1,000s
 # FOOTNOTE (special elections): districts where a candidate also ran in a special that cycle are
 #   dropped -- fec totals mix special + general spending (e.g. maloof, NM-1 1998)
@@ -32,7 +32,7 @@ races %>% group_by(year) %>%
 # --- inflation: put both years in 1978 dollars, like Jacobson (p. 340) -------
 # fill in CPI-U annual averages from BLS
 # CPI-U, U.S. city average, all items, annual avg (BLS series CUUR0000SA0)
-cpi_tbl <- read.csv("/Users/yipho/utexas/381_final/data/inflation.csv") 
+cpi_tbl <- read.csv("/Users/yipho/utexas/381_final/data/inflation.csv")
 cpi <- setNames(cpi_tbl$Annual, cpi_tbl$Year)
 
 # reload races fresh, then deflate to 1978 dollars (jacobson p. 340)
@@ -46,7 +46,7 @@ races <- bind_rows(read.csv("00races.csv") %>% mutate(year = 2000),
          inc_prev   = inc_prev   * defl_prev)
 
 stopifnot(!anyNA(races$defl), !anyNA(races$defl_prev))   # catches a year missing from the CSV
-distinct(races, year, defl, defl_prev)   
+distinct(races, year, defl, defl_prev)
 
 redrawn <- data.frame(state = c("NC", "TX"), year = c(2000,2004))
 # 2004 specials missing from the FEC flag, from the FEC "Special Elections" list
@@ -59,7 +59,8 @@ races <- races_raw %>%
   filter(!(spec_district == 1 & !(year == 2000 & sd == "PA 2"))) %>%  # FEC-flagged specials (keeps PA-2 2000, FEC coding error)
   filter(!(year == 2004 & sd %in% spec_2004)) %>%                     # 2004 specials, hand-flagged
   anti_join(redrawn, by = c("state", "year")) %>%                     # NC 2000, TX 2004 redistricting
-  # filter(!is.na(inc_prev)) %>%                                      # only needed for green & krasno's instrument
+  filter(!is.na(inc_prev)) %>%                                      # only needed for green & krasno's instrument
+  filter(cps > 0, cps < 100) %>%                                      # no cps info: prior race uncontested (green & krasno 1988, 890)
   # filter(state != "LA") %>%                                         # louisiana open primary: decision pending
   mutate(defl       = cpi["1978"] / cpi[as.character(year)],
          defl_prev  = cpi["1978"] / cpi[as.character(year - 2)],
@@ -67,7 +68,9 @@ races <- races_raw %>%
          inc_spend  = inc_spend  * defl,
          inc_prev   = inc_prev   * defl_prev)
 
-count(races, year)  
+stopifnot(!anyNA(races$PO))   # every challenger coded for prior office
+
+count(races, year)
 
 races %>% group_by(year) %>%
   summarise(n         = n(),
@@ -84,7 +87,7 @@ cv_ie00 <- lm(chal_vote ~ inc_spend,  data = filter(races, year == 2000))
 cv_ie04 <- lm(chal_vote ~ inc_spend,  data = filter(races, year == 2004))
 
 ie_ce00 <- lm(inc_spend ~ chal_spend, data = filter(races, year == 2000))  # jacobson fn. 11
-ie_ce04 <- lm(inc_spend ~ chal_spend, data = filter(races, year == 2004))  # for every 1k inc spends this is how high x goes to 
+ie_ce04 <- lm(inc_spend ~ chal_spend, data = filter(races, year == 2004))  # for every 1k inc spends this is how high x goes to
 
 summary(cv_ce00); summary(cv_ce04)
 summary(cv_ie00); summary(cv_ie04)
@@ -165,8 +168,8 @@ robust <- function(model) coeftest(model, vcov = vcovHC(model, type = "HC0"))
 #               ("elective office = 1 if challenger has held elective office, 0 otherwise",
 #               jacobson 1990, table A1 note, p. 359)
 #   (jacobson also has + b5*PO_i, omitted because I am currently too lazy to make it)
-cv00 <- lm(chal_vote ~ cps + chal_spend + inc_spend + P, data = filter(races, year == 2000))
-cv04 <- lm(chal_vote ~ cps + chal_spend + inc_spend + P, data = filter(races, year == 2004))
+cv00 <- lm(chal_vote ~ cps + chal_spend + inc_spend + P + PO, data = filter(races, year == 2000))
+cv04 <- lm(chal_vote ~ cps + chal_spend + inc_spend + P + PO, data = filter(races, year == 2004))
 robust(cv00)
 robust(cv04)
 
@@ -177,8 +180,8 @@ robust(cv04)
 #   IncSpendPrev = incumbent's spending in the previous election ($1,000s), the instrument
 #   (jacobson also has + g5*PO_i, omitted -- see footnote)
 #   fitted values from this equation replace IncSpend in the cv equation for TSLS (col 1.2)
-ie00 <- lm(inc_spend ~ inc_prev + cps + chal_spend + P, data = filter(races, year == 2000))
-ie04 <- lm(inc_spend ~ inc_prev + cps + chal_spend + P, data = filter(races, year == 2004))
+ie00 <- lm(inc_spend ~ inc_prev + cps + chal_spend + P + PO, data = filter(races, year == 2000))
+ie04 <- lm(inc_spend ~ inc_prev + cps + chal_spend + P + PO, data = filter(races, year == 2004))
 robust(ie00)
 robust(ie04)
 # ==========================================================================================
@@ -186,9 +189,32 @@ robust(ie04)
 # Green and Krasno
 # Jacobson
 
+# linear, table 1 col 1.2 / table A1: inc_prev instruments inc_spend, PO stays in the vote equation
+# "The only departure from their model is that a simple dummy variable--whether or not the
+#  challenger has held elective office--is used to measure the challenger's quality" (jacobson 1990, p. 340)
+tsls00 <- ivreg(chal_vote ~ cps + chal_spend + inc_spend + P + PO |
+                  cps + chal_spend + inc_prev  + P + PO, data = filter(races, year == 2000))
+tsls04 <- ivreg(chal_vote ~ cps + chal_spend + inc_spend + P + PO |
+                  cps + chal_spend + inc_prev  + P + PO, data = filter(races, year == 2004))
+robust(tsls00)
+robust(tsls04)
+summary(tsls00, diagnostics = TRUE)   # weak instruments F, wu-hausman
+summary(tsls04, diagnostics = TRUE)
+
+# jacobson's critique of the instrument (p. 337): "the instrumental variable for incumbent spending is
+# highly correlated (R = .83) with the other independent variables in equation 1.2", and fn. 2:
+# "TSLS prediction = -.297 + 1.009 OLS prediction ... R2 = .91"
+crit <- function(fs, ols, tsls, d) {
+  R <- sqrt(summary(lm(fitted(fs) ~ cps + chal_spend + P + PO, data = d))$r.squared)
+  pred <- lm(fitted(tsls) ~ fitted(ols))
+  list(R_instrument = R, tsls_on_ols = coef(pred), r2 = summary(pred)$r.squared)
+}
+crit(ie00, cv00, tsls00, filter(races, year == 2000))
+crit(ie04, cv04, tsls04, filter(races, year == 2004))
+
 
 # ==========================================================================================
-# box cox 
+# box cox
 
 
 bc <- function(x, lam) (x^lam - 1) / lam   # lam in (0,1]
@@ -198,14 +224,14 @@ find_floor <- function(d, floors = seq(0.5, 40, by = 0.5)) {
   # step 2: lambda for challenger spending (incumbent spending linear, as in jacobson p. 338)
   lams <- seq(0.01, 1, by = 0.01)
   rss  <- sapply(lams, function(l)
-    deviance(lm(chal_vote ~ cps + bc(chal_spend, l) + inc_spend + P, data = d)))
+    deviance(lm(chal_vote ~ cps + bc(chal_spend, l) + inc_spend + P + PO, data = d)))
   lam_hat <- lams[which.min(rss)]
-  fit_bc  <- fitted(lm(chal_vote ~ cps + bc(chal_spend, lam_hat) + inc_spend + P, data = d))
+  fit_bc  <- fitted(lm(chal_vote ~ cps + bc(chal_spend, lam_hat) + inc_spend + P + PO, data = d))
   
   # step 3: which floor makes log(max(spend, floor)) reproduce the box-cox fit?
   # "the predicted values ... from the two models are correlated at .993" (jacobson 1990, p. 338)
   r <- sapply(floors, function(f)
-    cor(fitted(lm(chal_vote ~ cps + log(pmax(chal_spend, f)) + inc_spend + P, data = d)),
+    cor(fitted(lm(chal_vote ~ cps + log(pmax(chal_spend, f)) + inc_spend + P + PO, data = d)),
         fit_bc))
   
   list(lambda = lam_hat,
@@ -214,20 +240,43 @@ find_floor <- function(d, floors = seq(0.5, 40, by = 0.5)) {
        curve  = data.frame(floor = floors, r = r))
 }
 
-floors <- c(1, 5, 10, 20)  # in $1,000s, 1978 dollars
-bc_pred <- fitted(lm(cv ~ cps + bc(pmax(ce, f0), lam_hat) + log(pmax(ie, f0)) + party, data = d))
-sapply(floors, function(f) {
-  cor(bc_pred, fitted(lm(cv ~ cps + log(pmax(ce, f)) + log(pmax(ie, f)) + party, data = d)))
-})
+# floors <- c(1, 5, 10, 20)  # in $1,000s, 1978 dollars
+# bc_pred <- fitted(lm(cv ~ cps + bc(pmax(ce, f0), lam_hat) + log(pmax(ie, f0)) + party, data = d))
+# sapply(floors, function(f) {
+#   cor(bc_pred, fitted(lm(cv ~ cps + log(pmax(ce, f)) + log(pmax(ie, f)) + party, data = d)))
+# })
 
 
 ff00 <- find_floor(filter(races, year == 2000))
 ff04 <- find_floor(filter(races, year == 2004))
 ff00[c("lambda", "floor", "r")]
 ff04[c("lambda", "floor", "r")]
+ff00$curve %>% filter(floor %in% c(1, 5, 10, 20))
+ff04$curve %>% filter(floor %in% c(1, 5, 10, 20))
 
 # how flat is it? report the range of floors where r is close to the best value
 bind_rows(mutate(ff00$curve, year = 2000), mutate(ff04$curve, year = 2004)) %>%
   ggplot(aes(floor, r)) + geom_line() + facet_wrap(~ year) +
   labs(x = "Floor ($1,000s)", y = "cor(log-model fit, Box-Cox fit)") + theme_minimal()
 
+
+# semilog, table 2 / table A2: $5,000 floor in 1978 dollars
+# "candidates are assumed to have spent a minimum of $5,000" (jacobson 1990, table 2 note, p. 339)
+races <- races %>%
+  mutate(lce      = log(pmax(chal_spend, 5)),
+         lie      = log(pmax(inc_spend,  5)),
+         lie_prev = log(pmax(inc_prev,   5)))
+
+cv_log00 <- lm(chal_vote ~ cps + lce + lie + P + PO, data = filter(races, year == 2000))   # col 2.1
+cv_log04 <- lm(chal_vote ~ cps + lce + lie + P + PO, data = filter(races, year == 2004))
+robust(cv_log00)
+robust(cv_log04)
+
+tsls_log00 <- ivreg(chal_vote ~ cps + lce + lie      + P + PO |
+                      cps + lce + lie_prev + P + PO, data = filter(races, year == 2000))   # col 2.2
+tsls_log04 <- ivreg(chal_vote ~ cps + lce + lie      + P + PO |
+                      cps + lce + lie_prev + P + PO, data = filter(races, year == 2004))
+robust(tsls_log00)
+robust(tsls_log04)
+summary(tsls_log00, diagnostics = TRUE)
+summary(tsls_log04, diagnostics = TRUE)

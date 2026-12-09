@@ -42,4 +42,7 @@ stand_fund("/users/yipho/utexas/381_final/data/intermediate/02fund.csv")
 mdf04 = run_year(2004)
 
 # %%
+#mdf04 = pd.read_csv("/users/yipho/utexas/381_final/data/final/04races.csv")
 mdf04.loc[mdf04['PO'].isna(), ['state', 'district', 'candidate', 'PO']]
+
+# %%
